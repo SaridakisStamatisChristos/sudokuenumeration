@@ -1,0 +1,57 @@
+Compiler: g++ (Debian 14.2.0-19) 14.2.0
+CPU: AMD EPYC 9V74, four CPU cgroup quota
+Source blob: 2224406f3c366c3429a77f19f09d852881e32a49
+
+$ ./sudoku --size 4
+total=288
+essentially_different=2
+
+$ ./sudoku --crosscheck 5
+class=3714 fast=7124405184 backtracking=7124405184 checksum=15831830911524798038
+class=3125 fast=7008981120 backtracking=7008981120 checksum=1732440948946557038
+class=3861 fast=6919249536 backtracking=6919249536 checksum=2959894092785885334
+class=3172 fast=7016806656 backtracking=7016806656 checksum=4628954552225877174
+class=282 fast=7281460224 backtracking=7281460224 checksum=5845640716027733580
+symmetry_checks=5000
+crosscheck=pass
+real 21.30
+user 84.15
+sys 0.02
+
+$ ./sudoku --checkpoints
+band_count=948109639680
+band_count_fixed_box=2612736
+band_classes=44
+reduced_total=3546146300288
+symmetry_group_order=3359232
+total=6670903752021072936960
+essentially_different=5472730538
+
+Selected timing lines from stderr:
+band reduction ms=8
+completion counting ms=12
+Burnside ms=2503
+real 2.52
+user 4.70
+sys 0.03
+
+$ ./sudoku
+total=6670903752021072936960
+essentially_different=5472730538
+real 2.49
+user 4.39
+sys 0.02
+
+$ ./sudoku
+total=6670903752021072936960
+essentially_different=5472730538
+real 2.60
+user 4.66
+sys 0.03
+
+$ ./sudoku
+total=6670903752021072936960
+essentially_different=5472730538
+real 2.40
+user 4.29
+sys 0.04

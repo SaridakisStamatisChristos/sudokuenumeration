@@ -45,7 +45,31 @@ uint64_t fixed_grids(const std::vector<U>& ps,const std::vector<int>& g,int n){
  std::vector<bool> seen(ps.size());std::unordered_map<U,uint64_t,Hash> weights;
  for(int i=0;i<int(ps.size());++i)if(!seen[i]){U x=ps[i],u=0;bool valid=true;do{int j=idx.at(x);seen[j]=true;if(u&x)valid=false;u|=x;x=transform(x,g);}while(x!=ps[i]);if(valid){U m=0;while(u){int c=first(u);u&=u-1;m|=U(1)<<orbit[c];}++weights[m];}}
  Cover cv;cv.by.resize(nc);for(auto [mask,w]:weights){U m=mask;int k=cv.items.size();cv.items.push_back({m,w});while(m){int c=first(m);m&=m-1;cv.by[c].push_back(k);}}
- return cv.count((U(1)<<nc)-1);
+ // A commuting spatial symmetry preserving the pivot cell orbit permutes
+ // its candidate placement orbits and bijects their complementary covers.
+ U full=(U(1)<<nc)-1;
+ int pivot=0;for(int c=1;c<nc;++c)if(cv.by[c].size()<cv.by[pivot].size())pivot=c;
+ if(cv.by[pivot].empty())return 0;
+ if(cv.by[pivot].size()<2)return cv.count(full);
+ auto w=wreath(n==4?2:3);P id{};std::iota(id.begin(),id.end(),0);
+ std::vector<std::vector<int>> actions;
+ auto add=[&](const std::vector<int>& h){
+  for(int i=0;i<n*n;++i)if(g[h[i]]!=h[g[i]])return;
+  std::vector<int> a(nc);for(int i=0;i<n*n;++i)a[orbit[i]]=orbit[h[i]];
+  if(a[pivot]==pivot)actions.push_back(std::move(a));
+ };
+ for(auto p:w){add(cell_perm(p,id,n,false));add(cell_perm(id,p,n,false));add(cell_perm(p,p,n,false));}
+ std::unordered_map<U,int,Hash> lookup;
+ for(int i:cv.by[pivot])lookup.emplace(cv.items[i].mask,i);
+ std::vector<bool> visited(cv.items.size());uint64_t total=0;
+ for(int i:cv.by[pivot])if(!visited[i]){
+  std::vector<int> queue{i};visited[i]=true;uint64_t weight=0;
+  for(size_t j=0;j<queue.size();++j){auto item=cv.items[queue[j]];weight+=item.multiplicity;
+   for(auto& a:actions){int k=lookup.at(transform(item.mask,a));if(!visited[k]){visited[k]=true;queue.push_back(k);}}
+  }
+  total+=weight*cv.count(full^cv.items[i].mask);
+ }
+ return total;
 }
 U burnside(int b,U total,bool log){
  int n=b*b;auto w=wreath(b);auto cs=wreath_classes(w,b);auto ps=placements(b);auto id=perms(1).front();
