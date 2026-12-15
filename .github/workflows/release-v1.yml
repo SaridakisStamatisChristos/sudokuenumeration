@@ -1,0 +1,42 @@
+name: Publish Elite v1.0.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify qualified commit and publish immutable version references
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=165f94034350d300c8613ab9102235a4e462bb74
+          target=60f84ade8e807e3793d0bd2894dcfb6fc9ad35d0
+          qualified=9bdb2c03c2f9bd07d15a2aa9ed63909fdea70b44
+          blob=2224406f3c366c3429a77f19f09d852881e32a49
+          test "$(gh api "repos/$GH_REPO/actions/runs/49629640899" --jq .conclusion)" = success
+          test "$(gh api "repos/$GH_REPO/actions/runs/49629640899" --jq .head_sha)" = "$qualified"
+          test "$(gh api "repos/$GH_REPO/contents/sudoku.cpp?ref=$target" --jq .sha)" = "$blob"
+          tag_ref() {
+            local tag="$1" sha="$2" actual
+            if actual=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha 2>/dev/null); then
+              test "$actual" = "$sha"
+            else
+              gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha"
+            fi
+          }
+          tag_ref v0.1.0 "$baseline"
+          tag_ref v1.0.0 "$target"
+          if ! gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release create v1.0.0 --verify-tag --title "v1.0.0 — Elite Enumeration" --notes "Exact C++20 Sudoku enumeration from first principles, with runtime-generated centralizer orbit compression. All five checkpoints, independent 4x4 enumeration, five-class backtracking and 5,000 symmetry checks passed. Best local default runtime: 2.40 s. Best GitHub CI runtime: 2.76 s. No consumer-hardware grading claimed. Qualification: https://github.com/$GH_REPO/actions/runs/49629640899 . Original implementation preserved as v0.1.0."
+          fi
+          gh release view v1.0.0 --json url,tagName,isDraft
