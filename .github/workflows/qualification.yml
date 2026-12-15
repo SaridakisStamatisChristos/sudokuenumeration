@@ -1,0 +1,59 @@
+name: Sudoku qualification
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Environment and source restrictions
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ --version
+          lscpu
+          test "$(wc -l < sudoku.cpp)" -lt 1500
+          python3 - <<'PY'
+          import re, pathlib
+          src = pathlib.Path('sudoku.cpp').read_text()
+          expected = '948109639680 2612736 3546146300288 3359232 6670903752021072936960 5472730538'
+          for x in re.findall(r'\d{4,}', expected):
+              assert x not in src, x
+          PY
+          g++ -O3 -std=c++20 -march=native -pthread sudoku.cpp -o sudoku
+      - name: Independent four by four enumeration
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./sudoku --size 4 | tee small.stdout
+          printf 'total=288\nessentially_different=2\n' | diff -u - small.stdout
+      - name: Independent five-class backtracking and symmetry checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -p timeout 30m ./sudoku --crosscheck 5 | tee crosscheck.stdout
+          grep -Fx 'crosscheck=pass' crosscheck.stdout
+          grep -Fx 'symmetry_checks=5000' crosscheck.stdout
+      - name: All checkpoints and full exact answer
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -p timeout 10m ./sudoku --checkpoints | tee checkpoints.stdout
+          printf 'band_count=948109639680\nband_count_fixed_box=2612736\nband_classes=44\nreduced_total=3546146300288\nsymmetry_group_order=3359232\ntotal=6670903752021072936960\nessentially_different=5472730538\n' | diff -u - checkpoints.stdout
+      - name: Three default runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            /usr/bin/time -p timeout 10m ./sudoku | tee default.stdout
+            printf 'total=6670903752021072936960\nessentially_different=5472730538\n' | diff -u - default.stdout
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raw-qualification-output
+          path: '*.stdout'
