@@ -1,7 +1,19 @@
-# Sudoku enumeration
-C++20, one translation unit, no input files or dependencies. All partitions, representatives, completion counts and fixed-point counts are generated at runtime. No GPU is required.
+# Sudoku Enumeration — Elite
 
-## Build and run
+[![Qualification](https://github.com/SaridakisStamatisChristos/sudokuenumeration/actions/workflows/qualification.yml/badge.svg)](https://github.com/SaridakisStamatisChristos/sudokuenumeration/actions/workflows/qualification.yml)
+[![Release](https://img.shields.io/badge/release-v1.0.0-blue)](https://github.com/SaridakisStamatisChristos/sudokuenumeration/releases/tag/v1.0.0)
+
+**Exact enumeration from first principles, in 160 lines of C++20.** Computes every completed 9×9 Sudoku grid count and the number of equivalence classes under digit relabelling, band/stack permutations, within-band/stack permutations and transpose. All partition tables, symmetry classes and fixed-point counts are generated at runtime. CPU-only; no external data, third-party libraries or floating-point counting.
+
+```text
+total=6670903752021072936960
+essentially_different=5472730538
+```
+
+**Best measured default runtime: 2.10 seconds on GitHub CI** (Intel Xeon); 2.40 seconds locally (AMD EPYC). Both are below the challenge's five-second Elite threshold. Official consumer-CPU grading is separate.
+
+## 1. Build and reproduce
+
 ```sh
 g++ -O3 -std=c++20 -march=native -pthread sudoku.cpp -o sudoku
 ./sudoku --size 4
@@ -9,20 +21,55 @@ g++ -O3 -std=c++20 -march=native -pthread sudoku.cpp -o sudoku
 ./sudoku --checkpoints
 ./sudoku
 ```
-Tested compiler: GCC 14.2.0 (Debian). The local execution environment reports AMD EPYC 9V74, a four-CPU cgroup quota; this is a shared server, not a consumer CPU benchmark. The program uses at most four workers for Burnside, with no distributed execution. The crosscheck runs independent sampled classes in parallel.
 
-## Derivation
-**Band enumeration.** Represent the column digit sets of each box as an unordered partition of the nine digits into three triples. Generate all partitions directly. Normalize the first partition to three consecutive triples by relabelling. Generate the action of its stabilizer (within-triple digit swaps and triple permutations) and swaps of the three stacks, renormalizing after changing the first stack. Breadth-first traversal of this finite action partitions all ordered pairs of remaining partitions into classes; class frequency is the number of such pairs reached. Column permutations within each stack and relabelling preserve completion counts. A band has one edge for each digit in each column, forming a cubic bipartite graph. Its three rows are labelled perfect matchings. Enumerate the first matching; the residual degree-two graph is a union of even cycles, each with two ways to assign the other two rows. Their product counts the band realizations exactly.
+Requires a C++20 compiler supporting unsigned 128-bit integers (tested GCC 14.2 and 15.2). Default stdout contains exactly the two result lines; diagnostics and stage timings go to stderr. Tests return nonzero on detected mismatches. No input files or network access are used by the executable.
 
-**Completion count.** For every top partition triple, enumerate ordered middle-column triples disjoint from the top column sets, independently in each stack. Each bottom column set is the complement of the top and middle sets. Since the top and middle boxes each contain each digit once, the bottom box does too. Multiply the middle and bottom row-colouring counts and sum. Multiply by top-band row realizations and class frequencies. The remaining two stacks have (3!)² column orderings; for the normalized first stack there are (3!)³ digit relabellings within its columns, exactly one of which fixes the top-left box in reading order. Thus multiply the accumulated sum by (3!)²/(3!)³ and then by 9! for the total. The same factor without completion counts produces the band count.
+## 2. Exact method and why the reductions work
 
-**Burnside.** An unlabelled grid is a partition of the cells into nine digit placements; each placement hits every row, column and box once. Generate placements by exhaustive row-wise search. A spatial permutation fixes an unlabelled grid iff it permutes its digit placements, so the grid is a union of entire placement orbits. Reject overlapping orbits and count exact covers by the remaining orbit unions, retaining multiplicities for distinct placement orbits with the same union. Compress cell orbits into bits; choosing one uncovered cell orbit and trying each compatible placement orbit gives a unique recursion for each cover. Memoization changes no counts. The row permutation group W is a wreath product; classes are determined by the multiset of block-cycle lengths and internal permutation cycle types. Generate W and its class frequencies. Nontranspose spatial classes are unordered pairs of W classes, weighted by their product (twice for different classes); transpose classes are represented by (p, identity) followed by transpose, weighted by |W| times the class size of p, since their invariant is the conjugacy class of the product. Sum fixed-grid counts weighted by these frequencies, divide by the spatial group order. The identity term is the total divided by 9!, as digit relabelling acts freely. The 4×4 case uses the same fixed-grid exact-cover and Burnside functions, with independent canonicalization of every labelled small grid.
+**Band enumeration.** Represent each stack's column digit sets as an unordered partition into three triples, encoded by bitmasks. Normalize the first stack by relabelling and generate the action of its stabilizer and stack swaps on the remaining partition pairs. Graph traversal yields 44 classes with computed frequencies. These operations preserve completion counts. Each band is a cubic bipartite digit/column graph: enumerate the first row as a perfect matching; its complement is a union of even cycles, with two alternating colourings per component for the other rows.
 
-**Independent checks.** Seeded selection picks band representatives. The slow backtracker independently assigns every legal middle-column digit set. It then backtracks through actual row assignments for both bands. The lower band is an explicit domain of distinct assignments, not a count; every pair of upper and lower assignments is visited individually and contributes to a non-linear unsigned checksum. It uses no class frequencies, cached completion counts, arithmetic products of completion counts or symmetry division. A thousand seeded transformations per sampled band also apply actual row, column and digit permutations and reclassify the result. Any mismatch fails.
+**Completion counting.** Enumerate middle-band column triples disjoint from the top triples. The bottom triples are their forced complements. The middle and bottom row realizations are independent once their sets are fixed, so multiply their colouring counts and sum. Weight each top class by its frequency and top-row realizations. Restore column order in the remaining stacks by multiplying by (3!)², divide by (3!)³ to fix the top-left box, then multiply by 9! to restore digit labels.
 
-Background: B. Felgenhauer and F. Jarvis, *Mathematics of Sudoku I*; E. Russell and F. Jarvis, *Mathematics of Sudoku II*. https://www.afjarvis.org.uk/sudoku/ . The placement-orbit exact-cover implementation and partition graph computation are generated directly from constraints, not imported tables.
+**Burnside enumeration.** Digit-unlabelled grids are exact covers by digit placements, each meeting every row, column and box once. A spatial symmetry fixes a cover iff it permutes its placements. Generate placement orbits, reject internally overlapping orbits and compress their unions into cell-orbit masks, retaining multiplicities. Exact-cover recursion counts these unions. Spatial conjugacy classes are generated from the wreath-product row/column group; transpose classes use the conjugacy type of the product. Sum fixed counts weighted by class size and divide by the spatial group order. The identity term comes from the independently computed total.
 
-**Centralizer acceleration.** For a spatial permutation g, any spatial symmetry h commuting with g maps cell orbits and placement orbits bijectively to corresponding orbits. Choose a pivot cell orbit with the fewest candidate unions. Retain generated row-only, column-only and diagonal spatial transformations that commute with g and preserve the pivot. Their generated subgroup permutes the candidate unions. Every completion contains exactly one candidate union covering that pivot. Complementary cover counts are identical within each subgroup orbit, so compute one representative complement and multiply by the sum of its candidate multiplicities. All transformations and candidate orbits are constructed at runtime. The same acceleration is used for both grid sizes.
+**Elite acceleration.** At the root of each fixed-point search, choose the cell orbit with fewest candidates. Generate commuting spatial transformations preserving that pivot. Their action partitions candidate unions into orbits with equal complementary cover counts. Evaluate one complement per orbit and multiply by the sum of its multiplicities. This preserves the exact count while eliminating redundant searches.
 
-## Local qualification
-Source blob `2224406f3c366c3429a77f19f09d852881e32a49` (160 lines). All numerical checkpoints, the forbidden-literal scan, small-grid independent orbit count, five independent exhaustive band checks and 5,000 randomized band transformations passed. All nonzero weighted Burnside contributions match the baseline in sequence. Three isolated default runs: 2.49, 2.60, 2.40 s (best 2.40 s). Checkpoints: 2.52 s (band setup 8 ms; completion counting 12 ms; Burnside 2,503 ms). Crosscheck: 21.30 s. Baseline default time reported locally: 32.40 s; best observed speedup approximately 13.5x. The host is shared server hardware, not the grader's consumer CPU. See [raw optimized evidence](evidence/elite-stdout.txt). The GitHub workflow independently repeats all required tests; a local result does not imply a green CI result or an official score.
+[Extended derivation, equations and implementation map →](docs/MATHEMATICAL_METHOD.md)
+
+## 3. Qualification
+
+Expected checkpoint stdout (all values computed):
+
+```text
+band_count=948109639680
+band_count_fixed_box=2612736
+band_classes=44
+reduced_total=3546146300288
+symmetry_group_order=3359232
+total=6670903752021072936960
+essentially_different=5472730538
+```
+
+The 4×4 test independently enumerates and canonicalizes all labelled grids, comparing its two orbits with the shared Burnside path. The seeded five-class test visits every explicit completion pair by column-wise backtracking without class weights, memoized counts or count multiplication. It visits 35,350,902,720 completions and checks 5,000 actual band symmetry transformations. CI verifies exact output, source restrictions and test completion.
+
+## 4. Measured performance
+
+| Measurement | Local | GitHub CI (post-merge) |
+|---|---:|---:|
+| Default run 1 | 2.49 s | 2.12 s |
+| Default run 2 | 2.60 s | 2.10 s |
+| Default run 3 | **2.40 s** | 2.11 s |
+| Checkpoints | 2.52 s | 2.14 s |
+| Five-class crosscheck | 21.30 s | 35.59 s |
+| CPU | AMD EPYC 9V74 | Intel Xeon 6975P-C |
+| GCC | 14.2.0 | 15.2.0 |
+
+Local host: four-CPU quota. Burnside uses up to four workers; the crosscheck uses one per sampled class. No GPU. Local stage timings: partition setup 8 ms; completion counting 12 ms; Burnside 2,503 ms. Compared with the 32.40-second local baseline, the best local run is 13.5× faster. These are server measurements, not an official challenge score.
+
+## 5. Submission and evidence
+
+[Versioned v1.0.0 submission](https://github.com/SaridakisStamatisChristos/sudokuenumeration/releases/tag/v1.0.0) · [Single source](sudoku.cpp) · [Raw local outputs](evidence/elite-stdout.txt) · [Green release qualification](https://github.com/SaridakisStamatisChristos/sudokuenumeration/actions/runs/49629640899) · [Green post-merge qualification](https://github.com/SaridakisStamatisChristos/sudokuenumeration/actions/runs/49630949368)
+
+Source Git blob: `2224406f3c366c3429a77f19f09d852881e32a49`. Baseline preserved at `v0.1.0`. Documentation on main may evolve independently of the frozen release; the enumerator is unchanged.
+
+**References:** Felgenhauer & Jarvis, *Mathematics of Sudoku I* (2005); Russell & Jarvis, *Mathematics of Sudoku II* (2006). [Historical resources](https://www.afjarvis.org.uk/sudoku/).
