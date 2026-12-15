@@ -1,0 +1,33 @@
+Compiler: g++ (Debian 14.2.0-19) 14.2.0
+CPU: AMD EPYC 9V74 80-Core Processor (four CPU quota)
+Source blob: f3c0e9269cda30b6aa39bc4f1222b823a7f8fbd7
+
+$ ./sudoku --size 4
+total=288
+essentially_different=2
+
+$ ./sudoku --crosscheck 5
+class=3714 fast=7124405184 backtracking=7124405184 checksum=15831830911524798038
+class=3125 fast=7008981120 backtracking=7008981120 checksum=1732440948946557038
+class=3861 fast=6919249536 backtracking=6919249536 checksum=2959894092785885334
+class=3172 fast=7016806656 backtracking=7016806656 checksum=4628954552225877174
+class=282 fast=7281460224 backtracking=7281460224 checksum=5845640716027733580
+symmetry_checks=5000
+crosscheck=pass
+
+$ ./sudoku --checkpoints
+band_count=948109639680
+band_count_fixed_box=2612736
+band_classes=44
+reduced_total=3546146300288
+symmetry_group_order=3359232
+total=6670903752021072936960
+essentially_different=5472730538
+
+Timing from stderr:
+band reduction ms=9
+completion counting ms=13
+Burnside ms=32131
+real 32.15
+user 37.47
+sys 0.25
