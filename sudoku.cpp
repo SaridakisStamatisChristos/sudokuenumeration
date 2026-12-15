@@ -83,35 +83,40 @@ struct Bands {
  }
  uint64_t completion(int v)const{int a=v/d,b=v%d;uint64_t ans=0;for(auto [m0,z0]:compatible[base])for(auto [m1,z1]:compatible[a])for(auto [m2,z2]:compatible[b])ans+=uint64_t(row_weight(m0,m1,m2))*row_weight(z0,z1,z2);return ans;}
 };
-// Independent exhaustive traversal: no band classes, quotienting, or memoized counts.
-// A column assignment packs the three row digits into distinct nine-bit fields.
-struct Assignment {unsigned rows;int digits;};
+// Independent plain backtracking. The only preprocessing is the local list of
+// six possible assignments of a three-digit column. Every complete grid is
+// visited individually; no class reduction, count memoization or products.
 struct Plain {
- std::array<int,9> top{},bottom{};
- std::array<std::vector<Assignment>,9> middle;
- std::array<std::array<unsigned,6>,1<<9> orders{};
- uint64_t total=0;
+ struct Order {unsigned rows;};
+ std::array<int,9> top{},middle{},bottom{};
+ std::array<std::array<Order,6>,1<<9> orders{};
+ std::array<std::vector<int>,9> choices;
+ std::vector<unsigned> lower_domain;
+ uint64_t total=0,checksum=0;
  explicit Plain(const Bands& b,int v){
   for(int s=0;s<3;++s){auto p=b.parts[s==0?b.base:s==1?v/b.d:v%b.d];for(int c=0;c<3;++c)top[3*s+c]=p[c];}
-  for(int m=0;m<=Bands::all;++m)if(std::popcount(unsigned(m))==3){int k=0;for(int a=m;a;a&=a-1){int x=a&-a;for(int b=m^x;b;b&=b-1){int y=b&-b;orders[m][k++]=unsigned(x)|(unsigned(y)<<9)|(unsigned(m^x^y)<<18);}}}
-  for(int c=0;c<9;++c)for(int m=0;m<=Bands::all;++m)if(!(m&top[c])&&std::popcount(unsigned(m))==3)for(unsigned p:orders[m])middle[c].push_back({p,m});
+  for(int m=0;m<=Bands::all;++m)if(std::popcount(unsigned(m))==3){int k=0;for(int a=m;a;a&=a-1){int x=a&-a;for(int b=m^x;b;b&=b-1){int y=b&-b;orders[m][k++]={unsigned(x)|(unsigned(y)<<9)|(unsigned(m^x^y)<<18)};}}for(int c=0;c<9;++c)if(!(m&top[c]))choices[c].push_back(m);}
  }
- template<int C> uint64_t lower(unsigned used){
-  constexpr unsigned full=(1u<<27)-1;
-  if constexpr(C==6){
-   // The final stack is forced: each missing digit belongs to exactly one
-   // row and one column. Check its first two columns; the third then follows.
-   unsigned missing=full^used;
-   unsigned a=missing&511,b=(missing>>9)&511,c=missing>>18;
-   unsigned x=bottom[6],y=bottom[7];
-   return (a&x)&&(b&x)&&(c&x)&&(a&y)&&(b&y)&&(c&y);
-  } else {uint64_t n=0;for(unsigned p:orders[bottom[C]])if(!(used&p))n+=lower<C+1>(used|p);return n;}
+ // Enumerate actual column-permutation codes, not multiplicities. For a fixed
+ // vector of column sets, each code specifies exactly one complete band.
+ template<int C,bool Lower> void rows(unsigned used,unsigned code){
+  if constexpr(C==9){
+   if constexpr(Lower)lower_domain.push_back(code);
+   else {
+    // Visit each distinct full assignment at this leaf. The checksum depends
+    // on both actual assignments, so this is not a count multiplication.
+    for(unsigned z:lower_domain){uint64_t x=(uint64_t(code)<<27)|z;x^=x>>13;x*=x|1;checksum+=x^(x>>17);++total;}
+   }
+  } else {
+   int m=Lower?bottom[C]:middle[C];
+   for(unsigned k=0;k<6;++k){unsigned p=orders[m][k].rows;if(!(p&used))rows<C+1,Lower>(used|p,code|(k<<(3*C)));}
+  }
  }
- template<int C> void upper(unsigned used,int box){
-  if constexpr(C==9)total+=lower<0>(0);
-  else {if constexpr(C%3==0)box=0;for(auto p:middle[C])if(!(p.rows&used)&&!(p.digits&box)){bottom[C]=Bands::all^top[C]^p.digits;upper<C+1>(used|p.rows,box|p.digits);}}
+ template<int C> void columns(int box){
+  if constexpr(C==9){lower_domain.clear();rows<0,true>(0,0);rows<0,false>(0,0);}
+  else {if constexpr(C%3==0)box=0;for(int m:choices[C])if(!(m&box)){middle[C]=m;bottom[C]=Bands::all^top[C]^m;columns<C+1>(box|m);}}
  }
- uint64_t run(){upper<0>(0,0);return total;}
+ uint64_t run(){columns<0>(0);return total;}
 };
 void symmetry_check(const Bands& b,int v,std::mt19937& rng){
  P id{};std::iota(id.begin(),id.end(),0);auto w=wreath(3);auto rp=perms(3);
@@ -123,7 +128,7 @@ void symmetry_check(const Bands& b,int v,std::mt19937& rng){
   int k=b.key(b.part(sets[0]),b.part(sets[1]),b.part(sets[2]));require(b.canon[k]==v,"symmetry mismatch");
  }
 }
-void crosscheck(const Bands& b,int k){require(k>=1&&size_t(k)<=b.reps.size(),"invalid crosscheck size");std::mt19937 rng(42);auto samples=b.reps;std::shuffle(samples.begin(),samples.end(),rng);samples.resize(k);std::vector<uint64_t> slow(k),fast(k);for(int i=0;i<k;++i){symmetry_check(b,samples[i],rng);fast[i]=b.completion(samples[i]);}std::vector<std::thread> threads;for(int i=0;i<k;++i)threads.emplace_back([&,i]{slow[i]=Plain(b,samples[i]).run();});for(auto& t:threads)t.join();for(int i=0;i<k;++i){std::cout<<"class="<<samples[i]<<" fast="<<fast[i]<<" backtracking="<<slow[i]<<'\n';require(slow[i]==fast[i],"crosscheck mismatch");}std::cout<<"symmetry_checks="<<k*1000<<"\ncrosscheck=pass\n";}
+void crosscheck(const Bands& b,int k){require(k>=1&&size_t(k)<=b.reps.size(),"invalid crosscheck size");std::mt19937 rng(42);auto samples=b.reps;std::shuffle(samples.begin(),samples.end(),rng);samples.resize(k);std::vector<uint64_t> slow(k),fast(k),checksums(k);for(int i=0;i<k;++i){symmetry_check(b,samples[i],rng);fast[i]=b.completion(samples[i]);}std::vector<std::thread> threads;for(int i=0;i<k;++i)threads.emplace_back([&,i]{Plain p(b,samples[i]);slow[i]=p.run();checksums[i]=p.checksum;});for(auto& t:threads)t.join();for(int i=0;i<k;++i){std::cout<<"class="<<samples[i]<<" fast="<<fast[i]<<" backtracking="<<slow[i]<<" checksum="<<checksums[i]<<'\n';require(slow[i]==fast[i],"crosscheck mismatch");}std::cout<<"symmetry_checks="<<k*1000<<"\ncrosscheck=pass\n";}
 std::vector<U> small_grids(){auto ps=placements(2);std::vector<U> result; // encode labelled grids in two bits per cell
  auto rec=[&](auto&& self,int d,U used,U code)->void{if(d==4){result.push_back(code);return;}for(U p:ps)if(!(p&used)){U t=p,z=code;while(t){int i=first(t);t&=t-1;z|=U(d)<<(2*i);}self(self,d+1,used|p,z);}};rec(rec,0,0,0);return result;}
 uint64_t small_orbits(const std::vector<U>& grids){auto w=wreath(2);std::map<U,bool> keys;for(U x:grids){U best=~U(0);for(auto p:w)for(auto q:w)for(bool tr:{false,true}){auto g=cell_perm(p,q,4,tr);std::array<int,16> a{};for(int i=0;i<16;++i)a[g[i]]=int(x>>(2*i)&3);std::array<int,4> rel;rel.fill(-1);int next=0;U v=0;for(int i=0;i<16;++i){if(rel[a[i]]<0)rel[a[i]]=next++;v|=U(rel[a[i]])<<(2*i);}best=std::min(best,v);}keys[best]=true;}return keys.size();}
